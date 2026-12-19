@@ -1004,14 +1004,16 @@ class _RemotePageState extends State<RemotePage>
                   zoomCursor: _zoomCursor,
                 )));
     }
-    paints.add(
-      Positioned(
-        top: 10,
-        right: 10,
-        child: _buildRawTouchAndPointerRegion(
-            QualityMonitor(_ffi.qualityMonitorModel), null, null),
-      ),
-    );
+    if (!isDesktop || _ffi.connType != ConnType.defaultConn) {
+      paints.add(
+        Positioned(
+          top: 10,
+          right: 10,
+          child: _buildRawTouchAndPointerRegion(
+              QualityMonitor(_ffi.qualityMonitorModel), null, null),
+        ),
+      );
+    }
     return Stack(
       children: paints,
     );

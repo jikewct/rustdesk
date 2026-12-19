@@ -21,6 +21,7 @@ import '../../common.dart';
 import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import '../../common/shared_state.dart';
+import './network_quality_menu.dart';
 import './popup_menu.dart';
 import './kb_layout_type_chooser.dart';
 import 'package:flutter_hbb/utils/scale.dart';
@@ -462,6 +463,7 @@ class RemoteToolbar extends StatefulWidget {
 class _RemoteToolbarState extends State<RemoteToolbar> {
   late Debouncer<int> _debouncerHide;
   bool _isCursorOverImage = false;
+  final _qualityPortal = OverlayPortalController();
   final _fraction = 0.5.obs;
   final _edge = _ToolbarEdge.top.obs;
   final _dragging = false.obs;
@@ -670,6 +672,7 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
   }
 
   _debouncerHideProc(int v) {
+    if (_qualityPortal.isShowing) return;
     if (!pin && collapse.isFalse && _isCursorOverImage && _dragging.isFalse) {
       collapse.value = true;
     }
@@ -803,6 +806,20 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
   Widget _buildToolbar(
       BuildContext context, _ToolbarEdge edge, bool isHorizontal) {
     final List<Widget> toolbarItems = [];
+    if (isDesktop && widget.ffi.connType == ConnType.defaultConn) {
+      toolbarItems.add(NetworkQualityMenu(
+        key: ObjectKey(widget.ffi),
+        ffi: widget.ffi,
+        controller: _qualityPortal,
+        direction: switch (edge) {
+          _ToolbarEdge.top => AxisDirection.down,
+          _ToolbarEdge.bottom => AxisDirection.up,
+          _ToolbarEdge.left => AxisDirection.right,
+          _ToolbarEdge.right => AxisDirection.left,
+        },
+        onDismiss: triggerAutoHide,
+      ));
+    }
     toolbarItems.add(_PinMenu(state: widget.state));
     toolbarItems.add(Obx(() {
       final privacyModeState = PrivacyModeState.find(widget.id);
