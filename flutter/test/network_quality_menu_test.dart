@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/desktop/widgets/network_quality_menu.dart';
 import 'package:flutter_hbb/generated_bridge.dart';
@@ -102,6 +103,61 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('H265'), findsNothing);
     expect(remoteClicks, 0);
+  });
+
+  testWidgets('connection details show IPs by default and refresh on reconnect',
+      (tester) async {
+    await mount(tester, AxisDirection.down, Alignment.topLeft);
+    final event = gFFI.ffiModel.startEventListener(gFFI.sessionId, 'peer');
+    await event({
+      'name': 'connection_ready',
+      'secure': 'true',
+      'direct': 'true',
+      'stream_type': 'UDP',
+      'details': {
+        'local_ip': '192.168.1.10',
+        'local_port': 50001,
+        'remote_ip': '198.51.100.20',
+        'remote_port': 40002,
+        'local_nat': 'Asymmetric',
+        'remote_nat': 'Symmetric',
+      },
+    });
+    await tester.tap(find.text('P2P'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('UDP / KCP'), findsOneWidget);
+    expect(find.text('IP / NAT'), findsNothing);
+    expect(find.byIcon(Icons.visibility), findsNothing);
+    expect(find.text('50001'), findsOneWidget);
+    expect(find.text('40002'), findsOneWidget);
+    expect(find.text('Asymmetric'), findsOneWidget);
+    expect(find.text('192.168.1.10'), findsOneWidget);
+    expect(find.text('198.51.100.20'), findsOneWidget);
+    String? copied;
+    tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = call.arguments['text'];
+      return null;
+    });
+    await tester.tap(find.text('198.51.100.20'));
+    expect(copied, '198.51.100.20');
+    await event({
+      'name': 'connection_ready',
+      'secure': 'true',
+      'direct': 'false',
+      'stream_type': 'Relay',
+      'details': {
+        'network': 'IPv6',
+        'remote_ip': '2001:db8::1',
+        'remote_port': 21117,
+      },
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Relay Server'), findsOneWidget);
+    expect(find.text('IPv6'), findsOneWidget);
+    expect(find.text('2001:db8::1'), findsOneWidget);
+    expect(find.text('198.51.100.20'), findsNothing);
+    expect(find.text('Asymmetric'), findsNothing);
   });
 
   testWidgets('pin persists via monitor option and allows remote input',

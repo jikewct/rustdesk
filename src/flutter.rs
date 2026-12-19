@@ -739,13 +739,22 @@ impl InvokeUiSession for FlutterHandler {
         );
     }
 
-    fn set_connection_type(&self, is_secured: bool, direct: bool, stream_type: &str) {
+    fn set_connection_type(
+        &self,
+        is_secured: bool,
+        direct: bool,
+        stream_type: &str,
+        #[cfg(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))]
+        details: serde_json::Value,
+    ) {
         self.push_event(
             "connection_ready",
             &[
-                ("secure", &is_secured.to_string()),
-                ("direct", &direct.to_string()),
-                ("stream_type", &stream_type.to_string()),
+                ("secure", json!(is_secured.to_string())),
+                ("direct", json!(direct.to_string())),
+                ("stream_type", json!(stream_type)),
+                #[cfg(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))]
+                ("details", details),
             ],
             &[],
         );

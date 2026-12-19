@@ -151,6 +151,51 @@ pub(crate) struct ClientClipboardContext {
 /// Client of the remote desktop.
 pub struct Client;
 
+// Keep the endpoints with the winning attempt, including when two rendezvous requests race.
+#[derive(Default)]
+pub struct ConnectionInfo {
+    stream_type: &'static str,
+    remote: Option<SocketAddr>,
+    local_nat: NatType,
+    remote_nat: NatType,
+    lan: bool,
+}
+
+#[cfg(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))]
+impl ConnectionInfo {
+    fn details(&self, stream: &Stream, webrtc_ipv6: Option<bool>) -> serde_json::Value {
+        let nat = |kind| match kind {
+            NatType::ASYMMETRIC => Some("Asymmetric"),
+            NatType::SYMMETRIC => Some("Symmetric"),
+            _ => None,
+        };
+        let local = stream.local_addr();
+        let ipv6 = webrtc_ipv6
+            .or_else(|| (!local.ip().is_unspecified()).then_some(local.is_ipv6()));
+        // Only literal targets on unproxied sockets identify the connected endpoint.
+        let remote = self.remote.filter(|addr| {
+            addr.is_ipv4() == local.is_ipv4()
+                && !addr.ip().is_unspecified()
+                && !matches!(stream, Stream::WebSocket(_))
+                && !Config::is_proxy()
+        });
+        serde_json::json!({
+            "websocket": matches!(stream, Stream::WebSocket(_)),
+            "local_ip": (!local.ip().is_unspecified()).then_some(local.ip()),
+            "local_port": (local.port() != 0).then_some(local.port()),
+            "remote_ip": remote.map(|a| a.ip()),
+            "remote_port": remote.map(|a| a.port()),
+            "local_nat": nat(self.local_nat),
+            "remote_nat": nat(self.remote_nat),
+            "network": ipv6.map(|v6| match (v6, self.lan) {
+                (true, _) => "IPv6",
+                (false, true) => "IPv4 LAN",
+                (false, false) => "IPv4",
+            }),
+        })
+    }
+}
+
 #[cfg(not(target_os = "ios"))]
 struct ClipboardState {
     #[cfg(feature = "flutter")]
@@ -383,7 +428,7 @@ impl Client {
             bool,
             Option<Vec<u8>>,
             Option<KcpStream>,
-            &'static str,
+            ConnectionInfo,
         ),
         (i32, String),
     )> {
@@ -428,7 +473,7 @@ impl Client {
             bool,
             Option<Vec<u8>>,
             Option<KcpStream>,
-            &'static str,
+            ConnectionInfo,
         ),
         (i32, String),
         bool,
@@ -438,14 +483,19 @@ impl Client {
         }
         // to-do: remember the port for each peer, so that we can retry easier
         if hbb_common::is_ip_str(peer) {
+            let target = check_port(peer, RELAY_PORT + 1);
+            let remote = target.parse().ok();
             return Ok((
                 (
-                    connect_tcp_local(check_port(peer, RELAY_PORT + 1), None, CONNECT_TIMEOUT)
-                        .await?,
+                    connect_tcp_local(target, None, CONNECT_TIMEOUT).await?,
                     true,
                     None,
                     None,
-                    "TCP",
+                    ConnectionInfo {
+                        stream_type: "TCP",
+                        remote,
+                        ..Default::default()
+                    },
                 ),
                 (0, "".to_owned()),
                 false,
@@ -459,7 +509,10 @@ impl Client {
                     true,
                     None,
                     None,
-                    "TCP",
+                    ConnectionInfo {
+                        stream_type: "TCP",
+                        ..Default::default()
+                    },
                 ),
                 (0, "".to_owned()),
                 false,
@@ -813,7 +866,7 @@ impl Client {
             bool,
             Option<Vec<u8>>,
             Option<KcpStream>,
-            &'static str,
+            ConnectionInfo,
         ),
         (i32, String),
         bool,
@@ -1058,10 +1111,12 @@ impl Client {
                         );
                         start = Instant::now();
                         let mut connect_futures = Vec::new();
+                        let mut ipv6_peer = None;
                         if let Some(s) = ipv6.0 {
                             let addr = AddrMangle::decode(&rr.socket_addr_v6);
                             if addr.port() > 0 {
                                 if s.connect(addr).await.is_ok() {
+                                    ipv6_peer = Some(addr);
                                     connect_futures.push(
                                         async move {
                                             let (conn, kcp, typ) =
@@ -1126,6 +1181,7 @@ impl Client {
                         // coordinates a FRESH uuid via the rendezvous server, so it works even if
                         // the raced create_relay already consumed the original uuid pairing.
                         let relay_server_rr = rr.relay_server.clone();
+                        let relay_addr = check_port(&relay_server_rr, RELAY_PORT).parse().ok();
                         let fut = Self::create_relay(
                             &peer,
                             rr.uuid,
@@ -1260,8 +1316,18 @@ impl Client {
                                 let _ = guard.into_inner();
                             }
                         }
+                        let info = ConnectionInfo {
+                            stream_type: typ,
+                            remote: match typ {
+                                "IPv6" => ipv6_peer,
+                                "Relay" => relay_addr,
+                                _ => None,
+                            },
+                            local_nat: NatType::from_i32(my_nat_type).unwrap_or_default(),
+                            ..Default::default()
+                        };
                         return Ok((
-                            (conn, direct, pk, kcp, typ),
+                            (conn, direct, pk, kcp, info),
                             (feedback, rendezvous_server),
                             false,
                         ));
@@ -1422,7 +1488,7 @@ impl Client {
         bool,
         Option<Vec<u8>>,
         Option<KcpStream>,
-        &'static str,
+        ConnectionInfo,
     )> {
         // Guard the offerer for the whole of connect(): any early return — cancellation during the
         // awaits below, the relay override, or a secure_connection failure — closes its pc via the
@@ -1463,6 +1529,8 @@ impl Client {
         log::info!("peer address: {}, timeout: {}", peer, connect_timeout);
         let start = std::time::Instant::now();
 
+        let udp_peer = udp_socket_nat.as_ref().and_then(|s| s.peer_addr().ok());
+        let ipv6_peer = udp_socket_v6.as_ref().and_then(|s| s.peer_addr().ok());
         // Each attempt carries whether its path is direct (4th field). TCP/UDP/IPv6 punch are
         // always direct; WebRTC is direct only when ICE nominated a non-TURN pair.
         let mut direct_futures = Vec::new();
@@ -1648,7 +1716,21 @@ impl Client {
             }
         }
         log::debug!("{} punch secure_connection ok", punch_type);
-        Ok((conn, direct, pk, kcp, typ))
+        use hbb_common::protobuf::Enum;
+        let info = ConnectionInfo {
+            stream_type: typ,
+            remote: match typ {
+                "TCP" => Some(peer),
+                "UDP" => udp_peer,
+                "IPv6" => ipv6_peer,
+                "Relay" => check_port(relay_server, RELAY_PORT).parse().ok(),
+                _ => None,
+            },
+            local_nat: NatType::from_i32(my_nat_type).unwrap_or_default(),
+            remote_nat: peer_nat_type,
+            lan: is_local && direct && matches!(typ, "TCP" | "UDP"),
+        };
+        Ok((conn, direct, pk, kcp, info))
     }
 
     /// Establish secure connection with the server.

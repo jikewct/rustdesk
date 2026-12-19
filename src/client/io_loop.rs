@@ -204,7 +204,7 @@ impl<T: InvokeUiSession> Remote<T> {
         )
         .await
         {
-            Ok(((mut peer, direct, pk, kcp, stream_type), (feedback, rendezvous_server))) => {
+            Ok(((mut peer, direct, pk, kcp, info), (feedback, rendezvous_server))) => {
                 self.handler
                     .connection_round_state
                     .lock()
@@ -230,13 +230,19 @@ impl<T: InvokeUiSession> Remote<T> {
                 // Only WebRTC needs refining: its label names the transport that won the race,
                 // not the family ICE ended up nominating, and it is the one path where the two
                 // can disagree with the address the rendezvous observed.
-                let stream_type = if peer.webrtc_remote_ipv6().await.unwrap_or(false) {
+                let webrtc_ipv6 = peer.webrtc_remote_ipv6().await;
+                let stream_type = if webrtc_ipv6 == Some(true) {
                     "WebRTC/IPv6"
                 } else {
-                    stream_type
+                    info.stream_type
                 };
-                self.handler
-                    .set_connection_type(is_secured, direct, stream_type); // flutter -> connection_ready
+                self.handler.set_connection_type(
+                    is_secured,
+                    direct,
+                    stream_type,
+                    #[cfg(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))]
+                    info.details(&peer, webrtc_ipv6),
+                );
                 if !is_secured
                     && !crate::common::is_direct_ip_access(&self.handler.get_id())
                     && !client::confirm_insecure_connection(&self.handler, &mut self.receiver).await

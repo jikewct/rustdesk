@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../common.dart';
 import '../../models/model.dart';
@@ -237,6 +238,8 @@ class _NetworkQualityMenuState extends State<NetworkQualityMenu> {
           ),
         ]),
         _row('Connection', stats.connection),
+        if (stats.model.cachedPeerData.connectionDetails case final details?)
+          ..._endpoints(details, stats.model.direct == true),
         _row('Delay', stats.delay, stats.color(true)),
         _row('Speed', data.speed),
         _row('FPS', data.fps),
@@ -248,6 +251,32 @@ class _NetworkQualityMenuState extends State<NetworkQualityMenu> {
         _row('Chroma', data.chroma),
       ]),
     );
+  }
+
+  List<Widget> _endpoints(Map<String, dynamic> data, bool direct) {
+    Widget address(String label, String? ip) {
+      if (ip == null) return _row(label, null);
+      return MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => Clipboard.setData(ClipboardData(text: ip)),
+          child: _row(label, ip),
+        ),
+      );
+    }
+
+    return [
+      _row('Network', data['network']),
+      address('${translate('Local')} IP', data['local_ip']),
+      _row('Local Port', data['local_port']?.toString()),
+      address(direct ? '${translate('Remote')} IP' : 'Relay Server',
+          data['remote_ip']),
+      _row(direct ? 'Remote Port' : 'Port', data['remote_port']?.toString()),
+      _row('${translate('Local')} NAT', data['local_nat']),
+      _row('${translate('Remote')} NAT', data['remote_nat']),
+      const Divider(color: Colors.white24),
+    ];
   }
 
   Widget _row(String label, String? value, [Color? color]) => Padding(
@@ -289,8 +318,13 @@ class _Stats {
     final secure = model.secure;
     if (direct == null || secure == null) return '—';
     final stream = model.cachedPeerData.streamType;
-    final transport =
-        !direct && stream.startsWith('WebRTC') ? '$stream · TURN' : stream;
+    final transport = switch (stream) {
+      'UDP' || 'IPv6' => 'UDP / KCP',
+      _ when model.cachedPeerData.connectionDetails?['websocket'] == true =>
+        'WebSocket',
+      _ when !direct && stream.startsWith('WebRTC') => '$stream · TURN',
+      _ => stream,
+    };
     return getConnectionText(secure, direct, transport);
   }
 
