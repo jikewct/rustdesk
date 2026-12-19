@@ -191,6 +191,26 @@ class _NetworkQualityMenuState extends State<NetworkQualityMenu> {
     ]);
   }
 
+  Widget _headerButton({
+    required String tooltip,
+    required VoidCallback onPressed,
+    required IconData icon,
+    bool selected = false,
+  }) =>
+      IconButton(
+        tooltip: tooltip,
+        onPressed: onPressed,
+        isSelected: selected,
+        icon: Icon(icon),
+        iconSize: 18,
+        color: selected ? Colors.lightBlueAccent : Colors.white70,
+        splashRadius: 14,
+        hoverColor: Colors.white12,
+        focusColor: Colors.white12,
+        highlightColor: Colors.white24,
+        splashColor: Colors.white24,
+      );
+
   Widget _details(_Stats stats) {
     final data = quality.data;
     return DefaultTextStyle(
@@ -204,18 +224,16 @@ class _NetworkQualityMenuState extends State<NetworkQualityMenu> {
               child: Text(translate('Network'),
                   style: const TextStyle(
                       fontWeight: FontWeight.bold, fontSize: 15))),
-          IconButton(
+          _headerButton(
             tooltip: translate('Show quality monitor'),
             onPressed: _togglePin,
-            isSelected: pinned,
-            iconSize: 17,
-            color: pinned ? Colors.lightBlueAccent : Colors.white70,
-            icon: Icon(pinned ? Icons.push_pin : Icons.push_pin_outlined),
+            selected: pinned,
+            icon: pinned ? Icons.push_pin : Icons.push_pin_outlined,
           ),
-          IconButton(
+          _headerButton(
             tooltip: translate('Close'),
             onPressed: _toggle,
-            icon: const Icon(Icons.close, color: Colors.white70, size: 18),
+            icon: Icons.close,
           ),
         ]),
         _row('Connection', stats.connection),
