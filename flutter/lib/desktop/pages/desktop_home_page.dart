@@ -43,6 +43,8 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   var systemError = '';
   StreamSubscription? _uniLinksSubscription;
   var svcStopped = false.obs;
+  final _noServer = bind.mainGetCommonSync(key: 'no-server') == 'true';
+  String _irohId = '';
   var watchIsCanScreenRecording = false;
   var watchIsProcessTrust = false;
   var watchIsInputMonitoring = false;
@@ -79,7 +81,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     final isIncomingOnly = bind.isIncomingOnly();
     final isOutgoingOnly = bind.isOutgoingOnly();
     final children = <Widget>[
-      if (!isOutgoingOnly) buildPresetPasswordWarning(),
+      if (!_noServer && !isOutgoingOnly) buildPresetPasswordWarning(),
       if (bind.isCustomClient())
         Align(
           alignment: Alignment.center,
@@ -89,9 +91,12 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         alignment: Alignment.center,
         child: loadLogo(),
       ),
-      buildTip(context),
-      if (!isOutgoingOnly) buildIDBoard(context),
-      if (!isOutgoingOnly) buildPasswordBoard(context),
+      if (!_noServer) ...[
+        buildTip(context),
+        if (!isOutgoingOnly) buildIDBoard(context),
+        if (!isOutgoingOnly && _irohId.isNotEmpty) _buildIrohAddress(),
+        if (!isOutgoingOnly) buildPasswordBoard(context),
+      ],
       FutureBuilder<Widget>(
         future: Future.value(
             Obx(() => buildHelpCards(stateGlobal.updateUrl.value))),
@@ -249,6 +254,33 @@ class _DesktopHomePageState extends State<DesktopHomePage>
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildIrohAddress() {
+    final id = _irohId;
+    final address = 'iroh://$id';
+    return Padding(
+      padding: const EdgeInsets.only(left: 29, right: 16),
+      child: Tooltip(
+        message: address,
+        child: InkWell(
+          onTap: () => onCopyId(address),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'iroh://${id.substring(0, 6)}…${id.substring(id.length - 4)}',
+                  style: const TextStyle(fontSize: 13, color: MyTheme.accent),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const Icon(Icons.copy, size: 15, color: MyTheme.accent),
+            ],
+          ).paddingSymmetric(vertical: 5),
+        ),
       ),
     );
   }
@@ -727,6 +759,20 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       if (v != svcStopped.value) {
         svcStopped.value = v;
         setState(() {});
+      }
+      if (!_noServer &&
+          !v &&
+          !bind.isOutgoingOnly() &&
+          mainGetBoolOptionSync('allow-iroh')) {
+        if (_irohId.isEmpty) {
+          final id = await bind.cmGetConfig(name: 'iroh-id');
+          if (!mounted) return;
+          if (RegExp(r'^[0-9a-f]{64}$').hasMatch(id)) {
+            setState(() => _irohId = id);
+          }
+        }
+      } else if (_irohId.isNotEmpty) {
+        setState(() => _irohId = '');
       }
       if (watchIsCanScreenRecording) {
         if (bind.mainIsCanScreenRecording(prompt: false)) {

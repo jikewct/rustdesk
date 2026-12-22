@@ -2525,6 +2525,11 @@ pub fn load_custom_client() {
     else {
         return;
     };
+    #[cfg(all(target_os = "macos", feature = "iroh"))]
+    if path.ends_with("RustDesk-Iroh.app/Contents/MacOS") {
+        // The GUI and service need a separate config and IPC namespace from RustDesk.
+        *config::APP_NAME.write().unwrap() = "RustDesk-Iroh".to_owned();
+    }
     #[cfg(target_os = "macos")]
     let path = path.join("../Resources");
     let path = path.join("custom.txt");

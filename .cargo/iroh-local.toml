@@ -1,0 +1,8 @@
+# Cargo 1.97+, with the iroh checkout next to the RustDesk checkout. First run:
+# mkdir -p target/iroh-local && cp Cargo.lock target/iroh-local/Cargo.lock
+# cargo --config .cargo/iroh-local.toml test --lib --features iroh iroh_adapter
+[resolver]
+lockfile-path = "target/iroh-local/Cargo.lock"
+
+[patch.crates-io]
+iroh = { path = "../iroh/iroh" }

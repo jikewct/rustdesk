@@ -473,6 +473,19 @@ pub fn core_main() -> Option<CoreMainAction> {
             }
             return None;
         } else if args[0] == "--get-id" {
+            #[cfg(feature = "iroh")]
+            if args.get(1).map(String::as_str) == Some("--iroh") {
+                return match crate::ipc::get_config("iroh-id") {
+                    Ok(Some(id)) => {
+                        println!("iroh://{id}");
+                        None
+                    }
+                    Ok(None) => Some(CoreMainAction::ExitFailure(hbb_common::anyhow::anyhow!(
+                        "iroh is unavailable on this service"
+                    ))),
+                    Err(err) => Some(CoreMainAction::ExitFailure(err)),
+                };
+            }
             println!("{}", crate::ipc::get_id());
             return None;
         } else if args[0] == "--set-id" {

@@ -591,6 +591,8 @@ impl Connection<'_> {
             control_permissions,
             controlled_context,
             is_kcp,
+            #[cfg(feature = "iroh")]
+            is_iroh: _,
         } = meta;
         // Android is not supported yet, so we always set control_permissions to None.
         #[cfg(target_os = "android")]
@@ -7498,6 +7500,13 @@ mod test {
     // The registry is process-global and the harness runs tests in parallel threads, so every
     // test that admits connections holds this first; a poisoned lock is still a lock.
     static UNAUTHORIZED_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[cfg(feature = "iroh")]
+    #[tokio::test]
+    async fn iroh_adapter_receives_encrypted_login_challenge() -> ResultType<()> {
+        let _serial = UNAUTHORIZED_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        crate::iroh_adapter::tests::secure_session().await
+    }
 
     fn unauthorized_count() -> usize {
         UNAUTHORIZED_CONNS.lock().unwrap().len()

@@ -1000,6 +1000,12 @@ async fn handle(data: Data, stream: &mut Connection) {
         Data::Config((name, value)) => match value {
             None => {
                 let value;
+                #[cfg(feature = "iroh")]
+                if name == "iroh-id" {
+                    let id = crate::iroh_adapter::host::public_id();
+                    allow_err!(stream.send(&Data::Config((name, id))).await);
+                    return;
+                }
                 if name == "id" {
                     value = Some(Config::get_id());
                 } else if name == "temporary-password" {

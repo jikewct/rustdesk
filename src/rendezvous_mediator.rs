@@ -326,6 +326,8 @@ impl RendezvousMediator {
         }
         check_zombie();
         let server = new_server();
+        #[cfg(feature = "iroh")]
+        tokio::spawn(crate::iroh_adapter::host::listen(server.clone()));
         if config::option2bool("stop-service", &Config::get_option("stop-service")) {
             crate::test_rendezvous_server();
         }

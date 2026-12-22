@@ -481,6 +481,27 @@ impl Client {
         if config::is_incoming_only() && !is_switch_sides_back(conn_type, &interface).await {
             bail!("Incoming only mode");
         }
+        #[cfg(feature = "iroh")]
+        if let Some(id) = peer.strip_prefix("iroh://") {
+            let session = crate::iroh_adapter::session::dial(id, interface.is_force_relay()).await?;
+            interface.get_lch().write().unwrap().iroh_login_id = Some(session.login_id);
+            let info = ConnectionInfo {
+                stream_type: "iroh",
+                remote: session.remote,
+                ..Default::default()
+            };
+            return Ok((
+                (
+                    session.stream,
+                    session.remote.is_some(),
+                    Some(session.pk),
+                    None,
+                    info,
+                ),
+                (0, String::new()),
+                false,
+            ));
+        }
         // to-do: remember the port for each peer, so that we can retry easier
         if hbb_common::is_ip_str(peer) {
             let target = check_port(peer, RELAY_PORT + 1);
@@ -1734,7 +1755,7 @@ impl Client {
     }
 
     /// Establish secure connection with the server.
-    async fn secure_connection(
+    pub(crate) async fn secure_connection(
         peer_id: &str,
         signed_id_pk: Vec<u8>,
         key: &str,
@@ -2914,6 +2935,8 @@ struct ConnToken {
 #[derive(Default)]
 pub struct LoginConfigHandler {
     id: String,
+    #[cfg(feature = "iroh")]
+    iroh_login_id: Option<String>,
     pub conn_type: ConnType,
     pub is_terminal_admin: bool,
     hash: Hash,
@@ -3037,6 +3060,10 @@ impl LoginConfigHandler {
         }
 
         self.id = id;
+        #[cfg(feature = "iroh")]
+        {
+            self.iroh_login_id = None;
+        }
         self.conn_type = conn_type;
         self.login_method = Default::default();
         if !login_method.is_empty() && !self.set_login_method(login_method) {
@@ -3874,6 +3901,8 @@ impl LoginConfigHandler {
         } else {
             (my_id, self.id.clone())
         };
+        #[cfg(feature = "iroh")]
+        let pure_id = self.iroh_login_id.clone().unwrap_or(pure_id);
         let mut avatar = get_builtin_option(keys::OPTION_AVATAR);
         if avatar.is_empty() {
             avatar = serde_json::from_str::<serde_json::Value>(&LocalConfig::get_option(

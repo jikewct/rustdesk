@@ -2838,6 +2838,10 @@ pub fn main_get_common(key: String) -> String {
 }
 
 pub fn main_get_common_sync(key: String) -> SyncReturn<String> {
+    if key == "no-server" {
+        let no_server = std::env::args_os().skip(1).any(|arg| arg == "--no-server");
+        return SyncReturn(no_server.to_string());
+    }
     if let Some(args) = key.strip_prefix("resolve-api-server:") {
         let response = match serde_json::from_str::<(String, String)>(args) {
             Ok((api, custom)) => serde_json::json!({"url": crate::get_api_server(api, custom)}),
